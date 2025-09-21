@@ -1,0 +1,144 @@
+-- Dành cho Executor (Fluxus, KRNL,...)
+local Players = game:GetService("Players")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local LocalPlayer = Players.LocalPlayer
+
+-- Chỗ lưu thời gian đã set
+getgenv().AutoHopTime = getgenv().AutoHopTime or 0
+getgenv().StopHop = false -- biến dừng
+
+-- UI nhỏ ở góc
+local gui = Instance.new("ScreenGui", LocalPlayer:WaitForChild("PlayerGui"))
+gui.Name = "HopServerUI"
+
+-- Nút hop thủ công
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.new(0, 100, 0, 30)
+btn.Position = UDim2.new(0, 10, 0, 10)
+btn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+btn.TextColor3 = Color3.new(1, 1, 1)
+btn.Text = "Hop Ít Người"
+btn.Parent = gui
+
+-- Ô nhập thời gian (giây)
+local timeBox = Instance.new("TextBox")
+timeBox.Size = UDim2.new(0, 100, 0, 30)
+timeBox.Position = UDim2.new(0, 10, 0, 50)
+timeBox.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+timeBox.TextColor3 = Color3.new(1, 1, 1)
+timeBox.PlaceholderText = "Thời gian (s)"
+timeBox.Text = getgenv().AutoHopTime > 0 and tostring(getgenv().AutoHopTime) or ""
+timeBox.Parent = gui
+
+-- Nút dừng hop
+local stopBtn = Instance.new("TextButton")
+stopBtn.Size = UDim2.new(0, 100, 0, 30)
+stopBtn.Position = UDim2.new(0, 10, 0, 90)
+stopBtn.BackgroundColor3 = Color3.fromRGB(150, 30, 30)
+stopBtn.TextColor3 = Color3.new(1, 1, 1)
+stopBtn.Text = "Dừng Hop"
+stopBtn.Parent = gui
+
+-- Hàm tìm server ít người
+local function hopToSmallestServer()
+    local PlaceId = game.PlaceId
+    local currentJobId = game.JobId
+
+    local servers = {}
+    local cursor = ""
+
+    repeat
+        local req = syn and syn.request or http_request or request
+        local response = req({
+            Url = ("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100&cursor=%s"):format(PlaceId, cursor),
+            Method = "GET"
+        })
+
+        local data = HttpService:JSONDecode(response.Body)
+        for _, server in pairs(data.data) do
+            if server.playing < 20 and server.id ~= currentJobId then
+                table.insert(servers, server)
+            end
+        end
+        cursor = data.nextPageCursor
+    until not cursor or #servers > 0
+
+    if #servers > 0 then
+        local smallest = servers[1]
+        for _, s in ipairs(servers) do
+            if s.playing < smallest.playing then
+                smallest = s
+            end
+        end
+
+        -- Lưu script + thời gian sang server mới
+        if syn and syn.queue_on_teleport then
+            syn.queue_on_teleport([[
+                getgenv().AutoHopTime = ]]..getgenv().AutoHopTime..[[ 
+                getgenv().StopHop = false 
+                loadstring(game:HttpGet("PASTE_LINK_RAW_SCRIPT_HERE"))()
+            ]])
+        elseif queue_on_teleport then
+            queue_on_teleport([[
+                getgenv().AutoHopTime = ]]..getgenv().AutoHopTime..[[ 
+                getgenv().StopHop = false 
+                loadstring(game:HttpGet("PASTE_LINK_RAW_SCRIPT_HERE"))()
+            ]])
+        end
+
+        TeleportService:TeleportToPlaceInstance(PlaceId, smallest.id, LocalPlayer)
+    else
+        btn.Text = "Không tìm thấy!"
+        task.wait(2)
+        btn.Text = "Hop Ít Người"
+    end
+end
+
+-- Khi bấm nút hop thủ công
+btn.MouseButton1Click:Connect(function()
+    btn.Text = "Đang tìm..."
+    hopToSmallestServer()
+end)
+
+-- Hàm hẹn giờ tự động hop
+local function autoHopTimer()
+    local t = tonumber(timeBox.Text)
+    if t and t > 0 then
+        getgenv().AutoHopTime = t
+        getgenv().StopHop = false
+        task.spawn(function()
+            while not getgenv().StopHop do
+                for i = t,1,-1 do
+                    if getgenv().StopHop then
+                        btn.Text = "Đã dừng"
+                        return
+                    end
+                    btn.Text = "Đợi "..i.."s"
+                    task.wait(1)
+                end
+                btn.Text = "Đang tìm..."
+                hopToSmallestServer()
+                break -- hop xong thì break
+            end
+        end)
+    end
+end
+
+-- Khi nhập thời gian rồi nhấn Enter
+timeBox.FocusLost:Connect(function(enterPressed)
+    if enterPressed then
+        autoHopTimer()
+    end
+end)
+
+-- Khi bấm nút dừng
+stopBtn.MouseButton1Click:Connect(function()
+    getgenv().StopHop = true
+    btn.Text = "Đã dừng"
+end)
+
+-- Nếu đã có sẵn thời gian từ server cũ thì chạy lại
+if getgenv().AutoHopTime > 0 and not getgenv().StopHop then
+    autoHopTimer()
+end
